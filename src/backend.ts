@@ -2,7 +2,7 @@
  * Roleplay Pulse — Lumiverse Spindle Backend
  *
  * Computes fast, rolling 7-day and 30-day roleplay analytics directly from
- * Lumiverse's chats, characters, and connection/breakdown metadata.
+ * Lumiverse's chats, characters, personas, and connection/breakdown metadata.
  *
  * Operator-scoped safe: explicitly forwards `userId` on every user-owned API
  * call and routes replies back to the requesting `frontendSessionId`.
@@ -31,9 +31,6 @@ interface ConnectionInfo {
 
 const WORD_RE = /[a-zа-яё0-9]+(?:['’-][a-zа-яё0-9]+)*/gi;
 
-/**
- * Simple concurrency limiter so we never overwhelm the database or API.
- */
 async function pool<T>(items: T[], concurrency: number, fn: (item: T) => Promise<void>) {
   let idx = 0;
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
@@ -45,9 +42,6 @@ async function pool<T>(items: T[], concurrency: number, fn: (item: T) => Promise
   await Promise.all(workers);
 }
 
-/**
- * Normalize unix seconds, unix ms, or ISO strings into epoch milliseconds.
- */
 function toMs(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
     return value < 1e12 ? value * 1000 : value;
@@ -65,9 +59,6 @@ function toMs(value: unknown): number | null {
   return null;
 }
 
-/**
- * Paginate through any Lumiverse list({ limit, offset, userId? }) endpoint.
- */
 async function listAll<T>(
   fn: (opts: Record<string, unknown>) => Promise<{ data?: T[]; total?: number }>,
   baseOpts: Record<string, unknown>,
@@ -86,9 +77,6 @@ async function listAll<T>(
   return out;
 }
 
-/**
- * Strip thinking blocks and HTML/XML tags before counting prose words.
- */
 function countProseWords(raw: string): number {
   let t = String(raw || '');
   t = t.replace(/```[\s\S]*?```/g, ' ');
@@ -98,9 +86,6 @@ function countProseWords(raw: string): number {
   return (t.match(WORD_RE) || []).length;
 }
 
-/**
- * Local YYYY-MM-DD key using the browser's timezone offset (in minutes).
- */
 function localDayKey(ms: number, tzOffsetMin: number): string {
   const shifted = new Date(ms - tzOffsetMin * 60_000);
   const y = shifted.getUTCFullYear();
@@ -150,9 +135,6 @@ interface BreakdownInfo {
   tokensOut: number;
 }
 
-/**
- * Extract model label AND prompt/completion token counts from Lumiverse's Saved Prompt Breakdown.
- */
 async function extractBreakdownInfo(
   messageId: string,
   connMap: Map<string, ConnectionInfo>,
@@ -171,22 +153,24 @@ async function extractBreakdownInfo(
     const connName = String(bd.connection_name ?? bd.connectionName ?? bd.profile_name ?? '').trim();
 
     const usage = bd.usage ?? bd.meta?.usage ?? bd.generation?.usage ?? {};
-    const tokensIn = Number(
-      usage.prompt_tokens ??
-      usage.input_tokens ??
-      bd.prompt_tokens ??
-      bd.input_tokens ??
-      bd.total_tokens ??
-      bd.totalTokens ??
-      0,
-    ) || 0;
-    const tokensOut = Number(
-      usage.completion_tokens ??
-      usage.output_tokens ??
-      bd.completion_tokens ??
-      bd.output_tokens ??
-      0,
-    ) || 0;
+    const tokensIn =
+      Number(
+        usage.prompt_tokens ??
+          usage.input_tokens ??
+          bd.prompt_tokens ??
+          bd.input_tokens ??
+          bd.total_tokens ??
+          bd.totalTokens ??
+          0,
+      ) || 0;
+    const tokensOut =
+      Number(
+        usage.completion_tokens ??
+          usage.output_tokens ??
+          bd.completion_tokens ??
+          bd.output_tokens ??
+          0,
+      ) || 0;
 
     return {
       model: formatModel(provider, model, connName, connId ? connMap.get(connId) : undefined),
@@ -211,19 +195,22 @@ async function loadConnections(userId?: string): Promise<Map<string, ConnectionI
   return map;
 }
 
-/**
- * Compute live analytics for the requested window (7 or 30 days) plus active streak.
- */
 async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: string) {
   const uOpt = userId ? { userId } : {};
   const now = Date.now();
   const windowDays = daysWindow === 30 ? 30 : 7;
-  // Look back up to 60 days for streak calculation even when viewing 7D
   const streakLookbackMs = now - 60 * 86_400_000;
-  const windowStartMs = now - (windowDays - 1) * 86_400_000;
 
   const todayKey = localDayKey(now, tzOffsetMin);
   const yesterdayKey = localDayKey(now - 86_400_000, tzOffsetMin);
+
+  // Build ordered list of day keys for the selected 7D / 30D chart
+  const chartKeys: string[] = [];
+  for (let i = windowDays - 1; i >= 0; i--) {
+    chartKeys.push(localDayKey(now - i * 86_400_000, tzOffsetMin));
+  }
+  const chartKeySet = new Set(chartKeys);
+  const dailyCounts: Record<string, number> = Object.create(null);
 
   const [chars, personas, chats, connMap] = await Promise.all([
     listAll<CharacterInfo>((o) => spindle.characters.list(o), uOpt),
@@ -242,7 +229,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     if (p.name) personaByName.set(p.name.trim().toLowerCase(), p);
   }
 
-  // Only inspect chats updated within the streak lookback window
   const recentChats = chats.filter((c) => {
     const updated = toMs(c.updated_at) ?? toMs(c.created_at);
     return updated === null || updated >= streakLookbackMs;
@@ -262,7 +248,7 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
   let tokensInToday = 0;
   let tokensOutToday = 0;
   let tokensEstimated = false;
-  let peakHourBuckets = Array(24).fill(0);
+  const peakHourBuckets = Array(24).fill(0);
 
   await pool(recentChats, 5, async (chat) => {
     let msgs: any[] = [];
@@ -291,7 +277,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
       if (role === 'system') continue;
       const isUser = role === 'user';
       if (isUser) seenUser = true;
-      // Skip card greeting before first user message
       if (!isUser && !seenUser) continue;
 
       const content = typeof m?.content === 'string' ? m.content : '';
@@ -310,7 +295,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
 
       if (!chartKeySet.has(day)) continue;
 
-      // Inside selected window (7D or 30D)
       windowMsgs++;
       dailyCounts[day] = (dailyCounts[day] || 0) + 1;
       if (day === todayKey) todayMsgs++;
@@ -322,7 +306,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
       const words = countProseWords(content);
       if (isUser) {
         userWords += words;
-        // Track Persona (Sona) usage
         const extra = m?.extra && typeof m.extra === 'object' ? m.extra : {};
         const pId = extra.persona_id ?? extra.personaId ?? m.persona_id;
         const rawName = typeof m.name === 'string' ? m.name.trim() : '';
@@ -358,7 +341,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
           modelTotals.set(fastModel, (modelTotals.get(fastModel) || 0) + 1);
         }
 
-        // Check if message extra already has usage tokens for today
         const extraUsage = m?.extra?.usage && typeof m.extra.usage === 'object' ? m.extra.usage : {};
         const extraIn = Number(extraUsage.prompt_tokens ?? extraUsage.input_tokens ?? m?.extra?.prompt_tokens ?? 0) || 0;
         const extraOut = Number(extraUsage.completion_tokens ?? extraUsage.output_tokens ?? m?.extra?.completion_tokens ?? 0) || 0;
@@ -382,8 +364,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     }
   });
 
-  // Always resolve ALL of today's assistant breakdowns first (for accurate Tokens In/Out Today),
-  // then up to 80 recent replies in the window for accurate model stats.
   const todayItems = pendingBreakdowns.filter((x) => x.isToday);
   const olderItems = pendingBreakdowns
     .filter((x) => !x.isToday && !x.hasModel)
@@ -406,7 +386,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     }
   });
 
-  // Calculate current active streak (counting back from today, or yesterday if none yet today)
   let streak = 0;
   let cursorMs = activeDaySet.has(todayKey)
     ? now
@@ -423,7 +402,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     }
   }
 
-  // Peak hour label
   let peakHour = 0;
   for (let h = 1; h < 24; h++) {
     if (peakHourBuckets[h] > peakHourBuckets[peakHour]) peakHour = h;
@@ -473,7 +451,6 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     chatsScanned: recentChats.length,
   };
 
-  // Persist snapshot for instant loads next time
   await spindle.userStorage
     .setJson(`pulse_${windowDays}.json`, payload, { ...uOpt })
     .catch(() => {});

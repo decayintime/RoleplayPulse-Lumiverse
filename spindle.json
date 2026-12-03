@@ -1,15 +1,17 @@
 {
-"version": "1.0.0",
+"version": "1.1.0",
 "name": "Roleplay Pulse",
 "identifier": "roleplay_pulse",
 "author": "decayintime",
 "github": "https://github.com/decayintime/RoleplayPulse-Lumiverse",
 "homepage": "https://github.com/decayintime/RoleplayPulse-Lumiverse",
-"description": "Sleek live roleplay analytics dashboard for Lumiverse: daily streak, 7D/30D activity chart, top characters, and model usage.",
+"description": "Sleek live roleplay analytics for Lumiverse: mini floating pill, daily streak, tokens in/out today, top characters, top personas, and model usage.",
 "permissions": [
 "characters",
 "chats",
 "chat_mutation",
+"personas",
+"generation",
 "images"
 ],
 "entry_backend": "dist/backend.js",

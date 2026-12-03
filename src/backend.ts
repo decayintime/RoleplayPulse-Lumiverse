@@ -16,6 +16,12 @@ interface CharacterInfo {
   image_id: string | null;
 }
 
+interface PersonaInfo {
+  id: string;
+  name: string;
+  image_id: string | null;
+}
+
 interface ConnectionInfo {
   id: string;
   name?: string;
@@ -138,22 +144,57 @@ function extractModelFast(msg: any, connMap: Map<string, ConnectionInfo>): strin
   return formatModel(provider, model, connName, connId ? connMap.get(connId) : undefined);
 }
 
-async function extractModelFromBreakdown(
+interface BreakdownInfo {
+  model: string | null;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+/**
+ * Extract model label AND prompt/completion token counts from Lumiverse's Saved Prompt Breakdown.
+ */
+async function extractBreakdownInfo(
   messageId: string,
   connMap: Map<string, ConnectionInfo>,
   userId?: string,
-): Promise<string | null> {
-  if (!messageId || typeof spindle.generate?.getBreakdown !== 'function') return null;
+): Promise<BreakdownInfo> {
+  if (!messageId || typeof spindle.generate?.getBreakdown !== 'function') {
+    return { model: null, tokensIn: 0, tokensOut: 0 };
+  }
   try {
     const bd = await spindle.generate.getBreakdown(messageId, userId);
-    if (!bd || typeof bd !== 'object') return null;
+    if (!bd || typeof bd !== 'object') return { model: null, tokensIn: 0, tokensOut: 0 };
+
     const provider = String(bd.provider ?? bd.meta?.provider ?? bd.generation?.provider ?? '').trim();
     const model = String(bd.model ?? bd.meta?.model ?? bd.generation?.model ?? '').trim();
     const connId = String(bd.connection_id ?? bd.connectionId ?? bd.meta?.connection_id ?? '').trim();
     const connName = String(bd.connection_name ?? bd.connectionName ?? bd.profile_name ?? '').trim();
-    return formatModel(provider, model, connName, connId ? connMap.get(connId) : undefined);
+
+    const usage = bd.usage ?? bd.meta?.usage ?? bd.generation?.usage ?? {};
+    const tokensIn = Number(
+      usage.prompt_tokens ??
+      usage.input_tokens ??
+      bd.prompt_tokens ??
+      bd.input_tokens ??
+      bd.total_tokens ??
+      bd.totalTokens ??
+      0,
+    ) || 0;
+    const tokensOut = Number(
+      usage.completion_tokens ??
+      usage.output_tokens ??
+      bd.completion_tokens ??
+      bd.output_tokens ??
+      0,
+    ) || 0;
+
+    return {
+      model: formatModel(provider, model, connName, connId ? connMap.get(connId) : undefined),
+      tokensIn,
+      tokensOut,
+    };
   } catch {
-    return null;
+    return { model: null, tokensIn: 0, tokensOut: 0 };
   }
 }
 
@@ -184,22 +225,22 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
   const todayKey = localDayKey(now, tzOffsetMin);
   const yesterdayKey = localDayKey(now - 86_400_000, tzOffsetMin);
 
-  // Build ordered list of day keys for the chart
-  const chartKeys: string[] = [];
-  for (let i = windowDays - 1; i >= 0; i--) {
-    chartKeys.push(localDayKey(now - i * 86_400_000, tzOffsetMin));
-  }
-  const chartKeySet = new Set(chartKeys);
-  const dailyCounts: Record<string, number> = Object.fromEntries(chartKeys.map((k) => [k, 0]));
-
-  const [chars, chats, connMap] = await Promise.all([
+  const [chars, personas, chats, connMap] = await Promise.all([
     listAll<CharacterInfo>((o) => spindle.characters.list(o), uOpt),
+    listAll<PersonaInfo>((o) => spindle.personas.list(o), uOpt).catch(() => []),
     listAll<any>((o) => spindle.chats.list(o), uOpt),
     loadConnections(userId),
   ]);
 
   const charMap = new Map<string, CharacterInfo>();
   for (const c of chars) charMap.set(String(c.id), c);
+
+  const personaById = new Map<string, PersonaInfo>();
+  const personaByName = new Map<string, PersonaInfo>();
+  for (const p of personas) {
+    personaById.set(String(p.id), p);
+    if (p.name) personaByName.set(p.name.trim().toLowerCase(), p);
+  }
 
   // Only inspect chats updated within the streak lookback window
   const recentChats = chats.filter((c) => {
@@ -209,14 +250,18 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
 
   const activeDaySet = new Set<string>();
   const charTotals = new Map<string, { id: string; name: string; imageId: string | null; msgs: number; words: number }>();
+  const personaTotals = new Map<string, { id: string; name: string; imageId: string | null; msgs: number }>();
   const modelTotals = new Map<string, number>();
-  const pendingBreakdowns: Array<{ id: string; ms: number }> = [];
+  const pendingBreakdowns: Array<{ id: string; ms: number; isToday: boolean; charLen: number; hasModel: boolean }> = [];
 
   let todayMsgs = 0;
   let windowMsgs = 0;
   let userWords = 0;
   let botWords = 0;
   let nightMsgs = 0;
+  let tokensInToday = 0;
+  let tokensOutToday = 0;
+  let tokensEstimated = false;
   let peakHourBuckets = Array(24).fill(0);
 
   await pool(recentChats, 5, async (chat) => {
@@ -275,8 +320,31 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
       if (hr < 6) nightMsgs++;
 
       const words = countProseWords(content);
-      if (isUser) userWords += words;
-      else botWords += words;
+      if (isUser) {
+        userWords += words;
+        // Track Persona (Sona) usage
+        const extra = m?.extra && typeof m.extra === 'object' ? m.extra : {};
+        const pId = extra.persona_id ?? extra.personaId ?? m.persona_id;
+        const rawName = typeof m.name === 'string' ? m.name.trim() : '';
+        const matched =
+          (pId && personaById.get(String(pId))) ||
+          (rawName && personaByName.get(rawName.toLowerCase())) ||
+          null;
+        const sonaName = matched?.name || rawName;
+        if (sonaName) {
+          const sonaKey = matched ? `id:${matched.id}` : `name:${sonaName.toLowerCase()}`;
+          const prev = personaTotals.get(sonaKey) || {
+            id: sonaKey,
+            name: sonaName,
+            imageId: matched?.image_id || null,
+            msgs: 0,
+          };
+          prev.msgs++;
+          personaTotals.set(sonaKey, prev);
+        }
+      } else {
+        botWords += words;
+      }
 
       const entry = charTotals.get(charId) || { id: charId, name: charName, imageId, msgs: 0, words: 0 };
       entry.msgs++;
@@ -284,22 +352,57 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
       charTotals.set(charId, entry);
 
       if (!isUser) {
+        const isToday = day === todayKey;
         const fastModel = extractModelFast(m, connMap);
         if (fastModel) {
           modelTotals.set(fastModel, (modelTotals.get(fastModel) || 0) + 1);
-        } else if (m.id) {
-          pendingBreakdowns.push({ id: String(m.id), ms });
+        }
+
+        // Check if message extra already has usage tokens for today
+        const extraUsage = m?.extra?.usage && typeof m.extra.usage === 'object' ? m.extra.usage : {};
+        const extraIn = Number(extraUsage.prompt_tokens ?? extraUsage.input_tokens ?? m?.extra?.prompt_tokens ?? 0) || 0;
+        const extraOut = Number(extraUsage.completion_tokens ?? extraUsage.output_tokens ?? m?.extra?.completion_tokens ?? 0) || 0;
+
+        if (isToday && (extraIn > 0 || extraOut > 0)) {
+          tokensInToday += extraIn;
+          tokensOutToday += extraOut || Math.round(content.length / 3.8);
+        } else if (m.id && (isToday || !fastModel)) {
+          pendingBreakdowns.push({
+            id: String(m.id),
+            ms,
+            isToday,
+            charLen: content.length,
+            hasModel: Boolean(fastModel),
+          });
+        } else if (isToday) {
+          tokensOutToday += Math.round(content.length / 3.8);
+          tokensEstimated = true;
         }
       }
     }
   });
 
-  // Resolve up to 45 most-recent native assistant breakdowns so model stats stay fast
-  pendingBreakdowns.sort((a, b) => b.ms - a.ms);
-  await pool(pendingBreakdowns.slice(0, 45), 8, async (item) => {
-    const label = await extractModelFromBreakdown(item.id, connMap, userId);
-    if (label) {
-      modelTotals.set(label, (modelTotals.get(label) || 0) + 1);
+  // Always resolve ALL of today's assistant breakdowns first (for accurate Tokens In/Out Today),
+  // then up to 80 recent replies in the window for accurate model stats.
+  const todayItems = pendingBreakdowns.filter((x) => x.isToday);
+  const olderItems = pendingBreakdowns
+    .filter((x) => !x.isToday && !x.hasModel)
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, 80);
+
+  await pool([...todayItems, ...olderItems], 10, async (item) => {
+    const info = await extractBreakdownInfo(item.id, connMap, userId);
+    if (!item.hasModel && info.model) {
+      modelTotals.set(info.model, (modelTotals.get(info.model) || 0) + 1);
+    }
+    if (item.isToday) {
+      if (info.tokensIn > 0) tokensInToday += info.tokensIn;
+      if (info.tokensOut > 0) {
+        tokensOutToday += info.tokensOut;
+      } else {
+        tokensOutToday += Math.round(item.charLen / 3.8);
+        tokensEstimated = true;
+      }
     }
   });
 
@@ -330,6 +433,10 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     .sort((a, b) => b.msgs - a.msgs)
     .slice(0, 5);
 
+  const topPersonas = [...personaTotals.values()]
+    .sort((a, b) => b.msgs - a.msgs)
+    .slice(0, 5);
+
   const topModels = [...modelTotals.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
@@ -351,10 +458,17 @@ async function computePulse(daysWindow: number, tzOffsetMin: number, userId?: st
     userWords,
     botWords,
     totalWords: userWords + botWords,
+    tokensToday: {
+      in: tokensInToday,
+      out: tokensOutToday,
+      total: tokensInToday + tokensOutToday,
+      estimated: tokensEstimated,
+    },
     nightPct: windowMsgs > 0 ? Math.round((nightMsgs / windowMsgs) * 100) : 0,
     peakHour: windowMsgs > 0 ? peakHour : null,
     daily,
     topCharacters,
+    topPersonas,
     topModels,
     chatsScanned: recentChats.length,
   };

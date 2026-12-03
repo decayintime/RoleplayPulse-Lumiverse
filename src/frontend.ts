@@ -24,24 +24,24 @@ const REFRESH_SVG =
   '</svg>';
 
 const STYLE_CSS = `
-/* ---------- Floating Draggable Pill ---------- */
+/* ---------- Floating Draggable Mini-Pill ---------- */
 #rpp_pill {
   position: fixed !important;
   z-index: 3500 !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 8px !important;
-  height: 38px !important;
-  padding: 0 14px 0 11px !important;
+  gap: 5px !important;
+  height: 26px !important;
+  padding: 0 9px 0 7px !important;
   border-radius: 999px !important;
-  background: rgba(15, 15, 22, 0.84) !important;
-  backdrop-filter: blur(16px) saturate(160%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(129, 140, 248, 0.18) inset !important;
+  background: rgba(14, 14, 20, 0.82) !important;
+  backdrop-filter: blur(14px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(129, 140, 248, 0.14) inset !important;
   color: #f4f4f8 !important;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif !important;
-  font-size: 12.5px !important;
+  font-size: 11px !important;
   font-weight: 700 !important;
   letter-spacing: -0.01em !important;
   font-variant-numeric: tabular-nums !important;
@@ -49,21 +49,26 @@ const STYLE_CSS = `
   user-select: none !important;
   -webkit-user-select: none !important;
   touch-action: none !important;
-  transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+  transition: transform 0.15s ease, opacity 0.2s ease !important;
 }
 #rpp_pill[hidden] { display: none !important; }
-#rpp_pill:active { transform: scale(0.96) !important; }
+#rpp_pill:active { transform: scale(0.95) !important; }
 #rpp_pill .rpp-dot {
-  width: 8px !important;
-  height: 8px !important;
+  width: 6px !important;
+  height: 6px !important;
   border-radius: 50% !important;
   background: #4ade80 !important;
-  box-shadow: 0 0 10px rgba(74, 222, 128, 0.85) !important;
+  box-shadow: 0 0 7px rgba(74, 222, 128, 0.8) !important;
   flex: none !important;
   animation: rpp-pulse-dot 2.4s ease-in-out infinite !important;
 }
+#rpp_pill .rpp-unit {
+  opacity: 0.58 !important;
+  font-weight: 600 !important;
+  margin-left: 1px !important;
+}
 #rpp_pill .rpp-sep {
-  opacity: 0.3 !important;
+  opacity: 0.28 !important;
   font-weight: 400 !important;
 }
 #rpp_pill .rpp-pill-streak {
@@ -300,6 +305,51 @@ const STYLE_CSS = `
   font-weight: 600 !important;
   color: rgba(255, 255, 255, 0.65) !important;
   letter-spacing: 0 !important;
+}
+
+/* Tokens Today Grid */
+#rpp_overlay .rpp-tok-grid {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+}
+#rpp_overlay .rpp-tok-box {
+  background: rgba(255, 255, 255, 0.035) !important;
+  border: 1px solid rgba(255, 255, 255, 0.07) !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+}
+#rpp_overlay .rpp-tok-tag {
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  color: rgba(255, 255, 255, 0.52) !important;
+}
+#rpp_overlay .rpp-tok-tag.in  { color: #a5b4fc !important; }
+#rpp_overlay .rpp-tok-tag.out { color: #f9a8d4 !important; }
+#rpp_overlay .rpp-tok-num {
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em !important;
+  color: #fff !important;
+  line-height: 1.1 !important;
+}
+#rpp_overlay .rpp-badge-top {
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  padding: 2px 7px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.25), rgba(244, 114, 182, 0.25)) !important;
+  border: 1px solid rgba(244, 114, 182, 0.35) !important;
+  color: #fbcfe8 !important;
+  margin-left: 6px !important;
+  flex: none !important;
 }
 
 /* Activity Bar Chart */
@@ -622,9 +672,9 @@ export function setup(ctx: any) {
   } catch {}
 
   function placePill() {
-    const w = pill.offsetWidth || 110;
-    const h = pill.offsetHeight || 38;
-    const x = pillPos ? pillPos.x : innerWidth - w - 14;
+    const w = pill.offsetWidth || 96;
+    const h = pill.offsetHeight || 26;
+    const x = pillPos ? pillPos.x : innerWidth - w - 12;
     const y = pillPos ? pillPos.y : Math.round(innerHeight * 0.46);
     pill.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px';
     pill.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + 'px';
@@ -737,7 +787,7 @@ export function setup(ctx: any) {
     } else {
       pill.innerHTML = `
         <i class="rpp-dot"></i>
-        <span>${data.todayMsgs}</span>
+        <span>${data.todayMsgs}<span class="rpp-unit"> msg</span></span>
         <span class="rpp-sep">·</span>
         <span class="rpp-pill-streak">${data.streak}d</span>
       `;
@@ -788,36 +838,26 @@ export function setup(ctx: any) {
       const userPct = data.totalWords > 0 ? Math.round((data.userWords / data.totalWords) * 100) : 0;
       const botPct = data.totalWords > 0 ? 100 - userPct : 0;
       const maxChar = Math.max(1, ...(data.topCharacters || []).map((c: any) => c.msgs));
+      const maxPersona = Math.max(1, ...(data.topPersonas || []).map((p: any) => p.msgs));
       const totalModelReplies = Math.max(1, (data.topModels || []).reduce((s: number, m: any) => s + m.replies, 0));
+      const tokToday = data.tokensToday || { in: 0, out: 0, total: 0, estimated: false };
 
       const chartBarsHtml = daily
-        .map((d: any) => {
-          const pct = d.count > 0 ? Math.max(10, Math.round((d.count / maxDay) * 100)) : 4;
-          const label = activeWindow === 7 ? dayShortLabel(d.date) : '';
-          return `
-            <div class="rpp-bar-col${d.isToday ? ' today' : ''}${d.count === 0 ? ' zero' : ''}" title="${esc(dayFullLabel(d.date))}: ${d.count} msgs">
-              <div class="rpp-bar-wrap"><i style="height:${pct}%"></i></div>
-              ${activeWindow === 7 ? `<span>${esc(label)}</span>` : ''}
-            </div>
-          `;
-        })
-        .join('');
-
-      const charsHtml = (data.topCharacters || []).length
-        ? data.topCharacters
-            .map((c: any, idx: number) => {
-              const avatar = c.imageId
-                ? `<img class="rpp-av" src="/api/v1/images/${encodeURIComponent(c.imageId)}" alt="" loading="lazy" />`
-                : `<div class="rpp-av rpp-av-ph">${esc(c.name.slice(0, 1).toUpperCase())}</div>`;
-              const barW = Math.max(8, Math.round((c.msgs / maxChar) * 100));
+      const personasHtml = (data.topPersonas || []).length
+        ? data.topPersonas
+            .map((p: any, idx: number) => {
+              const avatar = p.imageId
+                ? `<img class="rpp-av" src="/api/v1/images/${encodeURIComponent(p.imageId)}" alt="" loading="lazy" />`
+                : `<div class="rpp-av rpp-av-ph">${esc(p.name.slice(0, 1).toUpperCase())}</div>`;
+              const barW = Math.max(8, Math.round((p.msgs / maxPersona) * 100));
               return `
                 <div class="rpp-char-row">
                   <span class="rpp-rank">${idx + 1}</span>
                   ${avatar}
                   <div class="rpp-char-meta">
                     <div class="rpp-char-top">
-                      <span class="rpp-char-name">${esc(c.name)}</span>
-                      <span class="rpp-char-val">${c.msgs.toLocaleString()}</span>
+                      <span class="rpp-char-name">${esc(p.name)}</span>
+                      <span class="rpp-char-val">${p.msgs.toLocaleString()}</span>
                     </div>
                     <div class="rpp-mini-track"><i style="width:${barW}%"></i></div>
                   </div>
@@ -825,16 +865,16 @@ export function setup(ctx: any) {
               `;
             })
             .join('')
-        : `<p class="rpp-empty">No character activity in the last ${activeWindow} days.</p>`;
+        : `<p class="rpp-empty">No persona messages recorded in the last ${activeWindow} days.</p>`;
 
       const modelsHtml = (data.topModels || []).length
         ? data.topModels
-            .map((m: any) => {
+            .map((m: any, idx: number) => {
               const share = Math.round((m.replies / totalModelReplies) * 100);
               return `
                 <div class="rpp-model-row">
                   <div class="rpp-model-info">
-                    <span class="rpp-model-name">${esc(m.name)}</span>
+                    <span class="rpp-model-name">${esc(m.name)}${idx === 0 ? `<span class="rpp-badge-top">Top</span>` : ''}</span>
                     <span class="rpp-model-sub">${m.replies} replies · ${share}%</span>
                   </div>
                   <div class="rpp-mini-track"><i style="width:${Math.max(8, share)}%"></i></div>
@@ -856,6 +896,23 @@ export function setup(ctx: any) {
             <span class="rpp-label">Streak</span>
             <div class="rpp-val">${data.streak}<small>${data.streak === 1 ? 'day' : 'days'}</small></div>
             <span class="rpp-sub">${data.activeToday ? 'Active today' : data.streak > 0 ? 'Write today' : 'Start a streak'}</span>
+          </div>
+        </div>
+
+        <div class="rpp-card">
+          <div class="rpp-card-head">
+            <span class="rpp-label">Tokens Today</span>
+            <span class="rpp-strong">${compactNum(tokToday.total)}${tokToday.estimated ? ' ~est' : ''}</span>
+          </div>
+          <div class="rpp-tok-grid">
+            <div class="rpp-tok-box">
+              <span class="rpp-tok-tag in">↓ In (Prompt)</span>
+              <span class="rpp-tok-num">${compactNum(tokToday.in)}</span>
+            </div>
+            <div class="rpp-tok-box">
+              <span class="rpp-tok-tag out">↑ Out (Replies)</span>
+              <span class="rpp-tok-num">${compactNum(tokToday.out)}</span>
+            </div>
           </div>
         </div>
 
@@ -892,8 +949,16 @@ export function setup(ctx: any) {
 
         <div class="rpp-card">
           <div class="rpp-card-head">
+            <span class="rpp-label">Top Personas</span>
+            <span class="rpp-sub">${activeWindow}d msgs</span>
+          </div>
+          <div class="rpp-list">${personasHtml}</div>
+        </div>
+
+        <div class="rpp-card">
+          <div class="rpp-card-head">
             <span class="rpp-label">Models Used</span>
-            <span class="rpp-sub">Recent replies</span>
+            <span class="rpp-sub">Most used</span>
           </div>
           <div class="rpp-list">${modelsHtml}</div>
         </div>
@@ -994,4 +1059,4 @@ export function setup(ctx: any) {
     styleEl.remove();
     tab.destroy?.();
   };
-                        }
+                                }

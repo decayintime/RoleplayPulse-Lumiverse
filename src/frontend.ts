@@ -1,10 +1,9 @@
 /**
  * Roleplay Pulse — Lumiverse Spindle Frontend
  *
- * Features a sleek, draggable floating pill ("Dynamic Island" style) that shows
- * today's message count & active streak at a glance, and opens a modern
- * glassmorphic analytics sheet on tap. All CSS is embedded inline so styles
- * always load reliably on mobile and desktop.
+ * Compact draggable floating mini-pill + glassmorphic analytics dashboard
+ * with Today/Streak KPIs, Tokens Today (In/Out), Activity Chart, Words Split,
+ * Top Characters, Top Personas (Sona Leaderboard), and Models Used.
  */
 
 const PULSE_ICON_SVG =
@@ -445,7 +444,7 @@ const STYLE_CSS = `
 #rpp_overlay .rpp-split-leg .dot.you { background: #f472b6 !important; }
 #rpp_overlay .rpp-split-leg .dot.bot { background: rgba(255, 255, 255, 0.35) !important; }
 
-/* Character & Model Lists */
+/* Character, Persona & Model Lists */
 #rpp_overlay .rpp-list {
   display: flex !important;
   flex-direction: column !important;
@@ -534,16 +533,19 @@ const STYLE_CSS = `
 #rpp_overlay .rpp-model-info {
   display: flex !important;
   justify-content: space-between !important;
-  align-items: baseline !important;
+  align-items: center !important;
   gap: 8px !important;
 }
 #rpp_overlay .rpp-model-name {
+  display: inline-flex !important;
+  align-items: center !important;
   font-size: 12.5px !important;
   font-weight: 700 !important;
   color: #fff !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
+  min-width: 0 !important;
 }
 #rpp_overlay .rpp-model-sub {
   font-size: 11.5px !important;
@@ -619,7 +621,6 @@ const POS_KEY = 'rpp_pill_pos_v1';
 const HIDE_KEY = 'rpp_pill_hidden_v1';
 
 export function setup(ctx: any) {
-  // Always inject embedded CSS directly into document.head so it never fails to load
   document.getElementById('rpp_styles')?.remove();
   const styleEl = document.createElement('style');
   styleEl.id = 'rpp_styles';
@@ -653,7 +654,7 @@ export function setup(ctx: any) {
     });
   }
 
-  // ---------- Floating Draggable Pill ----------
+  // ---------- Floating Draggable Mini-Pill ----------
   document.getElementById('rpp_pill')?.remove();
   const pill = document.createElement('button');
   pill.id = 'rpp_pill';
@@ -725,14 +726,14 @@ export function setup(ctx: any) {
   };
   window.addEventListener('keydown', onKeyDown);
 
-  // ---------- Companion Drawer Tab (for Ctrl+K & pill toggle) ----------
+  // ---------- Companion Drawer Tab ----------
   const tab = ctx.ui.registerDrawerTab({
     id: 'roleplay_pulse',
     title: 'Roleplay Pulse',
     shortName: 'Pulse',
     headerTitle: 'Roleplay Pulse',
-    description: 'Live 7-day & 30-day roleplay analytics, streaks, top characters, and models',
-    keywords: ['pulse', 'stats', 'analytics', 'streak', 'weekly', 'monthly', 'activity'],
+    description: 'Live 7-day & 30-day roleplay analytics, streaks, tokens, personas, and models',
+    keywords: ['pulse', 'stats', 'analytics', 'streak', 'tokens', 'personas', 'models'],
     iconSvg: PULSE_ICON_SVG,
   });
 
@@ -741,7 +742,7 @@ export function setup(ctx: any) {
       <div style="padding:16px;display:flex;flex-direction:column;gap:12px;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
         <div style="font-size:15px;font-weight:800;">Roleplay Pulse</div>
         <p style="margin:0;opacity:0.75;font-size:13px;line-height:1.45;">
-          Tap the floating pill anywhere on screen—or open your live 7D/30D analytics dashboard right here.
+          Tap the floating mini-pill anywhere on screen—or open your live 7D/30D analytics dashboard right here.
         </p>
         <button type="button" data-tab-act="open" style="padding:11px 16px;border-radius:999px;border:0;font-weight:800;font-size:13px;cursor:pointer;background:linear-gradient(135deg,#818cf8,#f472b6);color:#0f0f15;">
           Open Pulse Dashboard
@@ -843,6 +844,42 @@ export function setup(ctx: any) {
       const tokToday = data.tokensToday || { in: 0, out: 0, total: 0, estimated: false };
 
       const chartBarsHtml = daily
+        .map((d: any) => {
+          const pct = d.count > 0 ? Math.max(10, Math.round((d.count / maxDay) * 100)) : 5;
+          const lbl = activeWindow === 7 ? dayShortLabel(d.date) : '';
+          return `
+            <div class="rpp-bar-col${d.isToday ? ' today' : ''}${d.count === 0 ? ' zero' : ''}" title="${esc(`${dayFullLabel(d.date)}: ${d.count} msgs`)}">
+              <div class="rpp-bar-wrap"><i style="height:${pct}%"></i></div>
+              ${lbl ? `<span>${esc(lbl)}</span>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+
+      const charsHtml = (data.topCharacters || []).length
+        ? data.topCharacters
+            .map((c: any, idx: number) => {
+              const avatar = c.imageId
+                ? `<img class="rpp-av" src="/api/v1/images/${encodeURIComponent(c.imageId)}" alt="" loading="lazy" />`
+                : `<div class="rpp-av rpp-av-ph">${esc(c.name.slice(0, 1).toUpperCase())}</div>`;
+              const barW = Math.max(8, Math.round((c.msgs / maxChar) * 100));
+              return `
+                <div class="rpp-char-row">
+                  <span class="rpp-rank">${idx + 1}</span>
+                  ${avatar}
+                  <div class="rpp-char-meta">
+                    <div class="rpp-char-top">
+                      <span class="rpp-char-name">${esc(c.name)}</span>
+                      <span class="rpp-char-val">${c.msgs.toLocaleString()}</span>
+                    </div>
+                    <div class="rpp-mini-track"><i style="width:${barW}%"></i></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<p class="rpp-empty">No character activity in the last ${activeWindow} days.</p>`;
+
       const personasHtml = (data.topPersonas || []).length
         ? data.topPersonas
             .map((p: any, idx: number) => {
@@ -1043,7 +1080,6 @@ export function setup(ctx: any) {
     if (typeof u === 'function') unsubs.push(u);
   }
 
-  // Load initial snapshot so the floating pill immediately shows live numbers
   updatePill();
   void load(false);
 
@@ -1059,4 +1095,4 @@ export function setup(ctx: any) {
     styleEl.remove();
     tab.destroy?.();
   };
-                                }
+    }
